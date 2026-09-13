@@ -650,7 +650,7 @@ class CircleForagingWithPredator(CircleForaging):
         )
         state = CFPredatorState(
             physics=physics,
-            solver=self._physics.init_solver(),
+            solver=self._physics.init_xpbd_solver(),
             agent_loc=agent_loc,
             food_loc=food_loc,
             food_num=food_num,
@@ -1147,7 +1147,7 @@ class CFPredatorWithSmell(CircleForagingWithPredator):
         )
         state = CFPredatorState(
             physics=physics,
-            solver=self._physics.init_solver(),
+            solver=self._physics.init_xpbd_solver(),
             agent_loc=agent_loc,
             food_loc=food_loc,
             food_num=food_num,

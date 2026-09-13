@@ -26,14 +26,14 @@ from phyjax2d import (
     StateDict,
     Vec2d,
     Velocity,
-    VelocitySolver,
+    XpbdSolver,
     circle_raycast,
     get_relative_angle,
     make_approx_circle,
     make_square_segments,
     segment_raycast,
 )
-from phyjax2d import step as physics_step
+from phyjax2d import step_xpbd as physics_step
 from phyjax2d.tree_utils import compact_pytree_repr
 
 from emevo.env import (
@@ -103,7 +103,7 @@ S = TypeVar("S", bound=Status)
 @chex.dataclass
 class CFState(Generic[S]):
     physics: StateDict
-    solver: VelocitySolver
+    solver: XpbdSolver
     food_num: list[FoodNumState]
     agent_loc: LocatingState
     food_loc: list[LocatingState]
@@ -415,12 +415,12 @@ def nstep(
     n: int,
     space: Physics,
     stated: StateDict,
-    solver: VelocitySolver,
-) -> tuple[StateDict, VelocitySolver, jax.Array]:
+    solver: XpbdSolver,
+) -> tuple[StateDict, XpbdSolver, jax.Array]:
     def body(
-        stated_and_solver: tuple[StateDict, VelocitySolver],
+        stated_and_solver: tuple[StateDict, XpbdSolver],
         _: jax.Array,
-    ) -> tuple[tuple[StateDict, VelocitySolver], jax.Array]:
+    ) -> tuple[tuple[StateDict, XpbdSolver], jax.Array]:
         state, solver, contact = physics_step(space, *stated_and_solver)
         return (state, solver), contact.penetration >= 0.0
 
@@ -1090,7 +1090,7 @@ class CircleForaging(Env):
         status = init_status(N, self._init_energy)
         state = CFState(
             physics=physics,
-            solver=self._physics.init_solver(),
+            solver=self._physics.init_xpbd_solver(),
             agent_loc=agent_loc,
             food_loc=food_loc,
             food_num=food_num,

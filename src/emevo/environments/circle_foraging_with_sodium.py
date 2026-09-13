@@ -212,7 +212,7 @@ class CircleForagingWithSodium(CircleForaging):
         status = init_status(N, self._init_energy, self._init_sodium)
         state = CFState(
             physics=physics,
-            solver=self._physics.init_solver(),
+            solver=self._physics.init_xpbd_solver(),
             agent_loc=agent_loc,
             food_loc=food_loc,
             food_num=food_num,
