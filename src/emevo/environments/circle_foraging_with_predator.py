@@ -340,12 +340,18 @@ class CircleForagingWithPredator(CircleForaging):
         n_velocity_iter: int,
         n_position_iter: int,
         obstacles: Iterable[tuple[Vec2d, Vec2d]] = (),
+        bias_factor: float = 0.2,
+        viscous_damping: float = 1.0,
+        allowed_penetration: float = 0.005,
     ) -> Physics:
         builder = SpaceBuilder(
             gravity=(0.0, 0.0),  # No gravity
             dt=dt,
             linear_damping=linear_damping,
             angular_damping=angular_damping,
+            bias_factor=bias_factor,
+            viscous_damping=viscous_damping,
+            allowed_penetration=allowed_penetration,
             n_velocity_iter=n_velocity_iter,
             n_position_iter=n_position_iter,
             max_velocity=MAX_VELOCITY,

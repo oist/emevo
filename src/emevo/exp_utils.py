@@ -106,6 +106,9 @@ class CfConfig:
     dt: float = 0.1
     linear_damping: float = 0.8
     angular_damping: float = 0.6
+    bias_factor: float = 0.2
+    viscous_damping: float = 1.0
+    allowed_penetration: float = 0.005
     max_force: float = 40.0
     min_force: float = -20.0
     init_energy: float = 20.0
