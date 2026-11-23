@@ -29,3 +29,5 @@ n_position_iter = 2
 n_physics_iter = 5
 max_place_attempts = 10
 n_max_food_regen = 10
+viscous_damping = 0.6
+allowed_penetration = 0.01
