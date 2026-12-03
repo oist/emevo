@@ -36,15 +36,38 @@ from emevo.reward_fn import RewardFn
 
 Self = Any
 
-SNAPSHOT_VERSION = 3
+SNAPSHOT_VERSION = 4
+
+
+@chex.dataclass
+class FlatRewardFns:
+    """Reward functions of agents sharing the same static leaves, as arrays."""
+
+    uids: NDArray
+    dynamic: Any
+    static: Any
+
+
+@chex.dataclass
+class FlatProfiles:
+    """Profiles of agents sharing the same class, as columns of a table."""
+
+    uids: NDArray
+    class_name: str
+    fields: dict[str, NDArray]
 
 
 @chex.dataclass
 class LoggerState:
-    """Agent reward functions and profiles retained across snapshots."""
+    """Agent reward functions and profiles retained across snapshots.
 
-    reward_fn_dict: dict[int, RewardFn]
-    profile_dict: dict[int, SavedProfile]
+    Stored as flat arrays rather than dicts because jaxon writes one HDF5
+    attribute per dict/list entry, and HDF5 allows at most 65,535 attributes
+    per object. The arrays become HDF5 datasets instead.
+    """
+
+    reward_fns: list[FlatRewardFns]
+    profiles: list[FlatProfiles]
 
 
 @compact_pytree_repr
@@ -274,6 +297,99 @@ class SavedProfile:
     unique_id: int
 
 
+def _class_path(cls: type) -> str:
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def _as_python_scalar(value: Any) -> Any:
+    return value.item() if isinstance(value, np.generic) else value
+
+
+def _stack_reward_fns(
+    reward_fn_dict: dict[int, RewardFn],
+) -> list[FlatRewardFns]:
+    """Group reward functions by type and shared static leaves, stacking arrays."""
+
+    # (class, static leaves, uids, dynamic leaves)
+    groups: list[tuple[type, Any, list[int], list[Any]]] = []
+    for uid, reward_fn in reward_fn_dict.items():
+        dynamic, static = eqx.partition(reward_fn, eqx.is_array)
+        for group in groups:
+            if type(reward_fn) is group[0] and eqx.tree_equal(static, group[1]):
+                group[2].append(uid)
+                group[3].append(dynamic)
+                break
+        else:
+            groups.append((type(reward_fn), static, [uid], [dynamic]))
+
+    return [
+        FlatRewardFns(
+            uids=np.asarray(uids, dtype=np.int64),
+            dynamic=jax.tree_util.tree_map(
+                # np.stack first: jnp.stack with tens of thousands of tiny
+                # operands makes JAX trace/lower an enormous jaxpr.
+                lambda *arrays: jnp.asarray(np.stack(arrays)),
+                *dynamics,
+            ),
+            static=static,
+        )
+        for _, static, uids, dynamics in groups
+    ]
+
+
+def _unstack_reward_fns(
+    groups: list[FlatRewardFns],
+) -> dict[int, RewardFn]:
+    reward_fn_dict: dict[int, RewardFn] = {}
+    for group in groups:
+        for i, uid in enumerate(np.asarray(group.uids)):
+            dynamic = jax.tree_util.tree_map(
+                lambda array, i=i: array[i],  # type: ignore[misc]
+                group.dynamic,
+            )
+            reward_fn_dict[int(uid)] = eqx.combine(dynamic, group.static)
+    return reward_fn_dict
+
+
+def _stack_profiles(
+    profile_dict: dict[int, SavedProfile],
+) -> list[FlatProfiles]:
+    """Group profiles by class and store each field as a column."""
+
+    groups: dict[type, list[tuple[int, SavedProfile]]] = {}
+    for uid, profile in profile_dict.items():
+        groups.setdefault(type(profile), []).append((uid, profile))
+
+    return [
+        FlatProfiles(
+            uids=np.asarray([uid for uid, _ in items], dtype=np.int64),
+            class_name=_class_path(cls),
+            fields={
+                field.name: np.asarray(
+                    [getattr(profile, field.name) for _, profile in items]
+                )
+                for field in dataclasses.fields(cls)
+            },
+        )
+        for cls, items in groups.items()
+    ]
+
+
+def _unstack_profiles(
+    groups: list[FlatProfiles],
+) -> dict[int, SavedProfile]:
+    profile_dict: dict[int, SavedProfile] = {}
+    for group in groups:
+        cls = _load_cls(group.class_name)
+        for i, uid in enumerate(np.asarray(group.uids)):
+            values = {
+                name: _as_python_scalar(column[i])
+                for name, column in group.fields.items()
+            }
+            profile_dict[int(uid)] = cls(**values)
+    return profile_dict
+
+
 _XY_SAVE_DTYPE = np.float16
 
 
@@ -391,13 +507,13 @@ class Logger:
 
     def get_state(self) -> LoggerState:
         return LoggerState(
-            reward_fn_dict=self.reward_fn_dict,
-            profile_dict=self.profile_dict,
+            reward_fns=_stack_reward_fns(self.reward_fn_dict),
+            profiles=_stack_profiles(self.profile_dict),
         )
 
     def restore_state(self, state: LoggerState) -> None:
-        self.reward_fn_dict = state.reward_fn_dict
-        self.profile_dict = state.profile_dict
+        self.reward_fn_dict = _unstack_reward_fns(state.reward_fns)
+        self.profile_dict = _unstack_profiles(state.profiles)
 
     def save_snapshot(
         self,
